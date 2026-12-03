@@ -6,7 +6,7 @@
 <title>CustDev — B2B-закупки</title>
 <style>
   :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff; --accent:#0969da; --done:#1a7f37; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --accent:#4493f8; --done:#3fb950; } }
+  @media (prefers-color-scheme: dark) { :root { --fg:#c9d1d9; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --accent:#4493f8; --done:#3fb950; } }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
   #layout { display:flex; align-items:flex-start; max-width:1240px; margin:0 auto; }
   #toc { position:sticky; top:0; width:270px; flex-shrink:0; max-height:100vh; overflow-y:auto; padding:16px 8px 16px 16px; box-sizing:border-box; font-size:14px; line-height:1.35; }
@@ -40,6 +40,7 @@
   .qbody > ul { padding-left:1.4em; }
   main ul:has(> li .chev) { padding-left:26px; }
   li:has(> .qbody) > p { margin:.3em 0; }
+  .qbody > ul, .qbody .utoch { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -95,6 +96,7 @@
       body.insertBefore(p, body.firstChild);
     }
     li.appendChild(body);
+    body.querySelectorAll('p').forEach(p => { p.innerHTML = p.innerHTML.replace(/(Уточнения:|При наличии доверия:)/, '<span class="utoch">$1</span>'); });
     const btn = document.createElement('button');
     btn.className = 'chev'; btn.type = 'button'; btn.textContent = '▾'; btn.title = 'Свернуть / развернуть';
     host.insertBefore(btn, cb);
