@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CustDev — B2B-закупки</title>
+<style>
+  :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff; --accent:#0969da; --done:#1a7f37; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --accent:#4493f8; --done:#3fb950; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  #bar { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #bar input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:220px; }
+  #bar button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:var(--fg); cursor:pointer; }
+  #progress { color:var(--muted); }
+  #prog-line { flex-basis:100%; height:4px; background:var(--line); border-radius:2px; overflow:hidden; }
+  #prog-fill { height:100%; width:0; background:var(--done); transition:width .2s; }
+  main { max-width:900px; margin:0 auto; padding:20px; }
+  h1 { font-size:1.8em; border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h1 + h2 { margin-top:0; }
+  h2 { border-bottom:1px solid var(--line); padding-bottom:.2em; }
+  table { border-collapse:collapse; display:block; overflow-x:auto; margin:1em 0; }
+  th, td { border:1px solid var(--line); padding:6px 12px; vertical-align:top; }
+  blockquote { margin:0; padding:0 1em; color:var(--muted); border-left:4px solid var(--line); }
+  a { color:var(--accent); }
+  ul.contains-task-list, ul:has(> li input[type=checkbox]) { list-style:none; padding-left:0; }
+  li:has(input[type=checkbox]) { margin:.4em 0; }
+  li input[type=checkbox] { width:18px; height:18px; margin:0 8px 0 0; vertical-align:-3px; cursor:pointer; accent-color:var(--done); }
+  li.done strong:first-of-type { text-decoration:line-through; color:var(--muted); }
+  li.done { opacity:.75; }
+  li ul { list-style:disc; padding-left:2.2em; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>Респондент: <input id="resp" list="resp-list" placeholder="напр. Иванов, ООО Альфа"></label>
+  <datalist id="resp-list"></datalist>
+  <span id="progress"></span>
+  <button id="reset" title="Снять все отметки для этого респондента">Сбросить</button>
+  <div id="prog-line"><div id="prog-fill"></div></div>
+</div>
+<main id="content">Загрузка…</main>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script>
+(async function () {
+  const content = document.getElementById('content');
+  const resp = document.getElementById('resp');
+  const respList = document.getElementById('resp-list');
+  const KEY_LIST = 'custdev:respondents', KEY_LAST = 'custdev:last';
+
+  let md;
+  try {
+    const r = await fetch('README.md', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    md = await r.text();
+  } catch (e) {
+    content.textContent = 'Не удалось загрузить README.md: ' + e.message;
+    return;
+  }
+  // убираем блок-ссылку на саму эту страницу
+  md = md.replace(/^> \*\*Интерактивная версия[^\n]*\n(> [^\n]*\n)?/m, '');
+  content.innerHTML = marked.parse(md, { gfm: true });
+
+  const boxes = [...content.querySelectorAll('li input[type=checkbox]')];
+  // ключ — текст пункта (до вложенного списка), устойчив к перестановкам
+  const keyOf = (cb) => {
+    const li = cb.closest('li');
+    let t = '';
+    for (const n of li.childNodes) { if (n.nodeName === 'UL') break; t += n.textContent; }
+    return t.trim().slice(0, 120);
+  };
+  boxes.forEach(cb => { cb.disabled = false; cb.dataset.key = keyOf(cb); });
+
+  const respondents = () => JSON.parse(localStorage.getItem(KEY_LIST) || '[]');
+  const stateKey = () => 'custdev:state:' + (resp.value.trim() || '(без имени)');
+  const load = () => JSON.parse(localStorage.getItem(stateKey()) || '{}');
+
+  function renderList() {
+    respList.innerHTML = respondents().map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
+  }
+  function apply() {
+    const st = load();
+    boxes.forEach(cb => { cb.checked = !!st[cb.dataset.key]; cb.closest('li').classList.toggle('done', cb.checked); });
+    updateProgress();
+  }
+  function updateProgress() {
+    const done = boxes.filter(b => b.checked).length;
+    document.getElementById('progress').textContent = `Пройдено: ${done} из ${boxes.length}`;
+    document.getElementById('prog-fill').style.width = (100 * done / boxes.length) + '%';
+  }
+  function save() {
+    const st = {};
+    boxes.forEach(cb => { if (cb.checked) st[cb.dataset.key] = 1; });
+    localStorage.setItem(stateKey(), JSON.stringify(st));
+    const name = resp.value.trim();
+    if (name) {
+      const l = respondents();
+      if (!l.includes(name)) { l.push(name); localStorage.setItem(KEY_LIST, JSON.stringify(l)); renderList(); }
+      localStorage.setItem(KEY_LAST, name);
+    }
+  }
+
+  boxes.forEach(cb => cb.addEventListener('change', () => {
+    cb.closest('li').classList.toggle('done', cb.checked);
+    save(); updateProgress();
+  }));
+  resp.addEventListener('change', () => { localStorage.setItem(KEY_LAST, resp.value.trim()); apply(); });
+  document.getElementById('reset').addEventListener('click', () => {
+    if (confirm('Снять все отметки для «' + (resp.value.trim() || 'без имени') + '»?')) { localStorage.removeItem(stateKey()); apply(); }
+  });
+
+  resp.value = localStorage.getItem(KEY_LAST) || '';
+  renderList();
+  apply();
+})();
+</script>
+</body>
+</html>
