@@ -8,14 +8,8 @@
   :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff; --accent:#0969da; --done:#1a7f37; }
   @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --accent:#4493f8; --done:#3fb950; } }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
-  #bar { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  #bar input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:220px; }
-  #bar button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:var(--fg); cursor:pointer; }
-  #progress { color:var(--muted); }
-  #prog-line { flex-basis:100%; height:4px; background:var(--line); border-radius:2px; overflow:hidden; }
-  #prog-fill { height:100%; width:0; background:var(--done); transition:width .2s; }
   #layout { display:flex; align-items:flex-start; max-width:1240px; margin:0 auto; }
-  #toc { position:sticky; top:var(--bar-h,56px); width:270px; flex-shrink:0; max-height:calc(100vh - var(--bar-h,56px)); overflow-y:auto; padding:16px 8px 16px 16px; box-sizing:border-box; font-size:14px; line-height:1.35; }
+  #toc { position:sticky; top:0; width:270px; flex-shrink:0; max-height:100vh; overflow-y:auto; padding:16px 8px 16px 16px; box-sizing:border-box; font-size:14px; line-height:1.35; }
   #toc a { display:flex; gap:8px; justify-content:space-between; padding:5px 8px; border-radius:6px; color:var(--fg); text-decoration:none; border-left:3px solid transparent; }
   #toc a:hover { background:color-mix(in srgb, var(--line) 40%, transparent); }
   #toc a.active { border-left-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); font-weight:600; }
@@ -23,7 +17,7 @@
   #toc a.full .cnt { color:var(--done); }
   #toc .sep { border-top:1px solid var(--line); margin:8px 0; }
   main { flex:1; min-width:0; max-width:900px; padding:20px; }
-  main h1, main h2 { scroll-margin-top:calc(var(--bar-h,56px) + 12px); }
+  main h1, main h2 { scroll-margin-top:12px; }
   @media (max-width:900px) { #toc { display:none; } }
   h1 { font-size:1.8em; border-bottom:1px solid var(--line); padding-bottom:.3em; }
   h1 + h2 { margin-top:0; }
@@ -49,15 +43,6 @@
 </style>
 </head>
 <body>
-<div id="bar">
-  <label>Респондент: <input id="resp" list="resp-list" placeholder="напр. Иванов, ООО Альфа"></label>
-  <datalist id="resp-list"></datalist>
-  <span id="progress"></span>
-  <button id="collapse-all">Свернуть все</button>
-  <button id="expand-all">Развернуть все</button>
-  <button id="reset" title="Снять все отметки для этого респондента">Сбросить</button>
-  <div id="prog-line"><div id="prog-fill"></div></div>
-</div>
 <div id="layout">
 <nav id="toc"></nav>
 <main id="content">Загрузка…</main>
@@ -66,9 +51,6 @@
 <script>
 (async function () {
   const content = document.getElementById('content');
-  const resp = document.getElementById('resp');
-  const respList = document.getElementById('resp-list');
-  const KEY_LIST = 'custdev:respondents', KEY_LAST = 'custdev:last';
 
   let md;
   try {
@@ -79,12 +61,12 @@
     content.textContent = 'Не удалось загрузить README.md: ' + e.message;
     return;
   }
-  // убираем блок-ссылку на саму эту страницу
-  md = md.replace(/^> \*\*Интерактивная версия[^\n]*\n(> [^\n]*\n)?/m, '');
+  // на странице показываем документ начиная с вопросов (без заголовка, версии и инструкции)
+  const start = md.indexOf('# Часть 1');
+  if (start > 0) md = md.slice(start);
   content.innerHTML = marked.parse(md, { gfm: true });
 
   const boxes = [...content.querySelectorAll('li input[type=checkbox]')];
-  // ключ — текст пункта (до вложенного списка), устойчив к перестановкам
   // ключ — текст вопроса без номера: устойчив к перестановкам и перенумерации
   const keyOf = (cb) => {
     const li = cb.closest('li');
@@ -99,7 +81,6 @@
   const KEY_COLL = 'custdev:collapsed';
   const collapsed = new Set(JSON.parse(localStorage.getItem(KEY_COLL) || '[]'));
   const saveColl = () => localStorage.setItem(KEY_COLL, JSON.stringify([...collapsed]));
-  const foldable = [];
   boxes.forEach(cb => {
     const li = cb.closest('li'), host = cb.parentElement, strong = host.querySelector('strong');
     if (!strong) return;
@@ -121,56 +102,18 @@
     const set = (c) => { li.classList.toggle('collapsed', c); c ? collapsed.add(key) : collapsed.delete(key); };
     btn.addEventListener('click', () => { set(!li.classList.contains('collapsed')); saveColl(); });
     li.classList.toggle('collapsed', collapsed.has(key));
-    foldable.push(set);
   });
-  document.getElementById('collapse-all').addEventListener('click', () => { foldable.forEach(f => f(true)); saveColl(); });
-  document.getElementById('expand-all').addEventListener('click', () => { foldable.forEach(f => f(false)); saveColl(); });
 
-  const respondents = () => JSON.parse(localStorage.getItem(KEY_LIST) || '[]');
-  const stateKey = () => 'custdev:state:' + (resp.value.trim() || '(без имени)');
-  const load = () => JSON.parse(localStorage.getItem(stateKey()) || '{}');
-
-  function renderList() {
-    respList.innerHTML = respondents().map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
-  }
-  var apply = function () {
-    const st = load();
-    boxes.forEach(cb => { cb.checked = !!st[cb.dataset.key]; cb.closest('li').classList.toggle('done', cb.checked); });
-    updateProgress();
-  }
-  function updateProgress() {
-    const done = boxes.filter(b => b.checked).length;
-    document.getElementById('progress').textContent = `Пройдено: ${done} из ${boxes.length}`;
-    document.getElementById('prog-fill').style.width = (100 * done / boxes.length) + '%';
-  }
+  const KEY_STATE = 'custdev:state';
+  const load = () => JSON.parse(localStorage.getItem(KEY_STATE)
+    || localStorage.getItem('custdev:state:' + (localStorage.getItem('custdev:last') || '(без имени)')) || '{}');
   function save() {
     const st = {};
     boxes.forEach(cb => { if (cb.checked) st[cb.dataset.key] = 1; });
-    localStorage.setItem(stateKey(), JSON.stringify(st));
-    const name = resp.value.trim();
-    if (name) {
-      const l = respondents();
-      if (!l.includes(name)) { l.push(name); localStorage.setItem(KEY_LIST, JSON.stringify(l)); renderList(); }
-      localStorage.setItem(KEY_LAST, name);
-    }
+    localStorage.setItem(KEY_STATE, JSON.stringify(st));
   }
 
-  boxes.forEach(cb => cb.addEventListener('change', () => {
-    cb.closest('li').classList.toggle('done', cb.checked);
-    save(); updateProgress();
-  }));
-  resp.addEventListener('change', () => { localStorage.setItem(KEY_LAST, resp.value.trim()); apply(); });
-  document.getElementById('reset').addEventListener('click', () => {
-    if (confirm('Снять все отметки для «' + (resp.value.trim() || 'без имени') + '»?')) { localStorage.removeItem(stateKey()); apply(); }
-  });
-
-  resp.value = localStorage.getItem(KEY_LAST) || '';
-  renderList();
-
   // боковая навигация: блоки части 1, доп. вопросы, часть 2
-  const bar = document.getElementById('bar');
-  const setBarH = () => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
-  setBarH(); window.addEventListener('resize', setBarH);
   const toc = document.getElementById('toc');
   const heads = [...content.querySelectorAll('h1, h2')];
   const navItems = [];
@@ -201,7 +144,7 @@
     });
   }
   function markActive() {
-    const y = bar.offsetHeight + 24;
+    const y = 24;
     let cur = navItems[0];
     for (const it of navItems) if (it.h.getBoundingClientRect().top <= y) cur = it;
     navItems.forEach(it => it.a.classList.toggle('active', it === cur));
@@ -209,10 +152,13 @@
     if (act) { const r = act.getBoundingClientRect(), t = toc.getBoundingClientRect(); if (r.top < t.top || r.bottom > t.bottom) act.scrollIntoView({ block: 'nearest' }); }
   }
   window.addEventListener('scroll', markActive, { passive: true });
-  boxes.forEach(cb => cb.addEventListener('change', updateToc));
-  const _apply = apply;
-  apply = function () { _apply(); updateToc(); };
-  apply();
+  const st = load();
+  boxes.forEach(cb => {
+    cb.checked = !!st[cb.dataset.key];
+    cb.closest('li').classList.toggle('done', cb.checked);
+    cb.addEventListener('change', () => { cb.closest('li').classList.toggle('done', cb.checked); save(); updateToc(); });
+  });
+  updateToc();
   markActive();
 })();
 </script>
