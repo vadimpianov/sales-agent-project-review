@@ -5,14 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CustDev — B2B-закупки</title>
 <style>
-  :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff; --accent:#0969da; --done:#1a7f37; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#c9d1d9; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --accent:#4493f8; --done:#3fb950; } }
+  :root { color-scheme:dark; --fg:#c9d1d9; --muted:#9198a1; --line:#3a3049; --bg:#170925; --accent:#4493f8; --done:#3fb950; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
   #layout { display:flex; align-items:flex-start; max-width:1240px; margin:0 auto; }
   #toc { position:sticky; top:0; width:270px; flex-shrink:0; max-height:100vh; overflow-y:auto; padding:16px 8px 16px 16px; box-sizing:border-box; font-size:14px; line-height:1.35; }
-  #toc a { display:flex; gap:8px; justify-content:space-between; padding:5px 8px; border-radius:6px; color:var(--fg); text-decoration:none; border-left:3px solid transparent; }
+  #toc a { display:flex; gap:8px; justify-content:space-between; padding:5px 8px; border-radius:6px; color:var(--muted); text-decoration:none; border-left:3px solid transparent; }
   #toc a:hover { background:color-mix(in srgb, var(--line) 40%, transparent); }
-  #toc a.active { border-left-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); font-weight:600; }
+  #toc a.active { color:var(--fg); border-left-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); font-weight:600; }
   #toc a .cnt { color:var(--muted); font-weight:400; white-space:nowrap; font-size:12px; }
   #toc a.full .cnt { color:var(--done); }
   #toc .sep { border-top:1px solid var(--line); margin:8px 0; }
