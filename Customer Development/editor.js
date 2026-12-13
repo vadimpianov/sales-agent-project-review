@@ -1,8 +1,11 @@
-// Правка markdown прямо на странице: двойной клик → редактирование → коммит в GitHub.
+// Правка markdown прямо на странице: двойной клик → редактирование, клик мимо → сохранение (коммит в GitHub).
 // Подключение: <script src="../editor.js"></script> после marked.min.js, затем mdEditor({ path, root }).
 (function () {
   const REPO = 'vadimpianov/sales-agent-project-review';
   const KEY = 'gh-token';
+
+  // Где после правки [start, end) с изменением длины delta окажется место, бывшее по смещению pos.
+  const shift = (pos, edited, delta) => (pos >= edited.end ? pos + delta : pos);
 
   // Блоки верхнего уровня; склейка raw всех блоков равна исходному тексту.
   function split(md) {
@@ -62,29 +65,28 @@
   }
 
   window.mdEditor = function ({ path, root }) {
-    let md = '';
+    let md = '';        // то, что показано на странице
+    let saved = '';     // то, что лежит в репозитории
     let parts = null;
-    let open = false;
+    let current = null; // открытое поле
+    let saving = false;
+    let timer = 0;
 
     const style = document.createElement('style');
     style.textContent = `
-      .mdbar { position:fixed; top:10px; right:12px; font-size:13px; color:var(--muted); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:4px 10px; z-index:2; }
-      .mdbar button { font:inherit; color:var(--accent); background:none; border:0; cursor:pointer; padding:0 0 0 8px; }
-      .mdedit textarea { width:100%; box-sizing:border-box; font:15px/1.5 ui-monospace,Menlo,monospace; color:var(--fg); background:#0f0619; border:1px solid var(--accent); border-radius:6px; padding:8px; resize:vertical; }
-      .mdedit button { font:inherit; font-size:14px; margin:4px 8px 4px 0; padding:4px 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }`;
+      .mdstatus { position:fixed; bottom:12px; right:12px; max-width:360px; font-size:13px; color:var(--muted); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:4px 10px; z-index:2; }
+      .mdstatus:empty { display:none; }
+      .mdarea { display:block; width:100%; min-width:180px; box-sizing:border-box; overflow:hidden; resize:none; font:15px/1.5 ui-monospace,Menlo,monospace; color:var(--fg); background:#0f0619; border:1px solid var(--accent); border-radius:6px; padding:8px; }`;
     document.head.append(style);
 
     const bar = document.createElement('div');
-    bar.className = 'mdbar';
+    bar.className = 'mdstatus';
     document.body.append(bar);
 
-    function status(text) {
-      bar.textContent = text || 'Двойной клик по тексту — правка';
-      if (!localStorage.getItem(KEY)) return;
-      const out = document.createElement('button');
-      out.textContent = 'забыть ключ';
-      out.onclick = () => { localStorage.removeItem(KEY); status('Ключ удалён из браузера'); };
-      bar.append(out);
+    function status(text, hide) {
+      clearTimeout(timer);
+      bar.textContent = text;
+      if (hide) timer = setTimeout(() => { bar.textContent = ''; }, 2500);
     }
 
     function render() {
@@ -97,97 +99,137 @@
         div.innerHTML = marked.parser(Object.assign([b.token], { links: parts.links }), { gfm: true });
         root.append(div);
       });
-      open = false;
     }
 
     async function load() {
       const token = localStorage.getItem(KEY);
       if (token) {
         try {
-          md = unix(fromB64((await api(path, token)).content));
+          md = saved = unix(fromB64((await api(path, token)).content));
           return render();
         } catch (e) {
+          if (e.status === 401) localStorage.removeItem(KEY);
           status('Ключ не подошёл: ' + e.message);
         }
       }
       const r = await fetch('../' + encodeURIComponent(path.split('/').pop()), { cache: 'no-cache' });
       if (!r.ok) throw new Error(r.status);
-      md = unix(await r.text());
+      md = saved = unix(await r.text());
       render();
     }
 
     function askToken() {
-      const t = prompt('Чтобы сохранять, вставьте ключ GitHub (fine-grained token только для репозитория ' + REPO + ', право Contents: Read and write). Ключ останется в этом браузере.');
+      const t = prompt('Чтобы сохранить, вставьте ключ GitHub (fine-grained token только для репозитория ' + REPO + ', право Contents: Read and write). Ключ останется в этом браузере.');
       if (t) localStorage.setItem(KEY, t.trim());
       return t && t.trim();
     }
 
-    function edit(target, value, apply) {
-      open = true;
-      const box = document.createElement('div');
-      box.className = 'mdedit';
-      const area = document.createElement('textarea');
-      area.value = value;
-      area.rows = Math.max(3, value.split('\n').length + Math.floor(value.length / 80));
-      const ok = document.createElement('button');
-      ok.textContent = 'Сохранить (⌘↵)';
-      const no = document.createElement('button');
-      no.textContent = 'Отмена (Esc)';
-      box.append(area, ok, no);
-      const old = Array.from(target.childNodes);
-      target.replaceChildren(box);
-      area.focus();
-
-      const cancel = () => { target.replaceChildren(...old); open = false; };
-      const commit = async () => {
-        if (area.value === value) return cancel();
-        const token = localStorage.getItem(KEY) || askToken();
-        if (!token) return;
-        const after = apply(area.value);
-        ok.disabled = true;
-        status('Сохраняю…');
-        try {
-          await save(path, token, md, after);
-          md = after;
-          render();
-          status('Сохранено');
-        } catch (e) {
-          ok.disabled = false;
-          if (e.status === 401 || e.status === 403) localStorage.removeItem(KEY);
-          status(e.status === 409
-            ? 'Файл изменился в другом месте. Скопируйте свой текст и обновите страницу.'
-            : 'Не сохранено: ' + e.message);
+    // Отправляет накопленные правки по очереди: печатать дальше можно, не дожидаясь ответа.
+    async function flush() {
+      if (saving || md === saved) return;
+      const token = localStorage.getItem(KEY) || askToken();
+      if (!token) return status('Не сохранено: нужен ключ GitHub');
+      saving = true;
+      status('Сохраняю…');
+      try {
+        while (md !== saved) {
+          const next = md;
+          await save(path, token, saved, next);
+          saved = next;
         }
+        status('Сохранено', true);
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) localStorage.removeItem(KEY);
+        status(e.status === 409
+          ? 'Не сохранено: файл изменился в другом месте. Скопируйте свой текст и обновите страницу.'
+          : 'Не сохранено: ' + e.message);
+      }
+      saving = false;
+    }
+
+    // Что редактируется под курсором: блок целиком или ячейка таблицы.
+    function targetAt(el) {
+      const div = el.closest && el.closest('#' + root.id + ' [data-i]');
+      if (!div) return null;
+      const i = Number(div.dataset.i);
+      if (parts.blocks[i].token.type !== 'table') return { start: parts.blocks[i].start };
+      const cell = el.closest('td, th');
+      if (!cell) return null;
+      const row = cell.parentElement.parentElement.tagName === 'THEAD' ? 0 : cell.parentElement.sectionRowIndex + 1;
+      return { start: parts.blocks[i].start, row, col: cell.cellIndex };
+    }
+
+    function open(target) {
+      const i = parts.blocks.findIndex(b => b.token.type !== 'space' && target.start >= b.start && target.start < b.end);
+      if (i < 0) return;
+      const b = parts.blocks[i];
+      const raw = md.slice(b.start, b.end);
+      const isCell = target.row !== undefined && b.token.type === 'table';
+      let el = root.querySelector('[data-i="' + i + '"]');
+      if (isCell) el = el.querySelector('table').rows[target.row]?.cells[target.col];
+      if (!el) return;
+
+      const value = isCell ? getCell(raw, target.row, target.col) : raw.trimEnd();
+      const area = document.createElement('textarea');
+      area.className = 'mdarea';
+      area.value = area.defaultValue = value;
+      const old = Array.from(el.childNodes);
+      el.replaceChildren(area);
+      const grow = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; };
+      grow();
+      area.oninput = grow;
+      area.focus({ preventScroll: true });
+
+      current = {
+        area,
+        block: b,
+        cancel() { current = null; el.replaceChildren(...old); },
+        // Закрывает поле и возвращает, на сколько изменилась длина текста.
+        commit() {
+          if (area.value === value) { this.cancel(); return 0; }
+          current = null;
+          const next = splice(md, b, isCell ? setCell(raw, target.row, target.col, area.value) : setBlock(raw, area.value));
+          const delta = next.length - md.length;
+          md = next;
+          render();
+          flush();
+          return delta;
+        },
       };
-      ok.onclick = commit;
-      no.onclick = cancel;
+      area.onblur = () => {
+        // переключение на другое окно — не клик мимо: поле остаётся открытым
+        if (current?.area === area && document.activeElement !== area) current.commit();
+      };
       area.onkeydown = e => {
-        if (e.key === 'Escape') cancel();
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commit();
+        if (e.key === 'Escape') current?.cancel();
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) current?.commit();
       };
     }
 
     root.addEventListener('dblclick', e => {
-      if (open) return;
-      const div = e.target.closest('[data-i]');
-      if (!div) return;
-      const b = parts.blocks[div.dataset.i];
-      const raw = md.slice(b.start, b.end);
-      const cell = e.target.closest('td, th');
+      if (current) return;
+      const target = targetAt(e.target);
+      if (!target) return;
       getSelection().removeAllRanges();
-      if (b.token.type === 'table') {
-        if (!cell) return;
-        const row = cell.parentElement.parentElement.tagName === 'THEAD' ? 0 : cell.parentElement.sectionRowIndex + 1;
-        const col = cell.cellIndex;
-        edit(cell, getCell(raw, row, col), v => splice(md, b, setCell(raw, row, col, v)));
-      } else {
-        edit(div, raw.trimEnd(), v => splice(md, b, setBlock(raw, v)));
-      }
+      open(target);
     });
 
-    status();
+    // Пока открыто поле, один клик по другому месту сохраняет его и открывает новое.
+    document.addEventListener('mousedown', e => {
+      if (!current || e.target === current.area) return;
+      const target = targetAt(e.target);
+      const edited = current.block;
+      e.preventDefault();
+      const delta = current.commit();
+      if (target) open({ ...target, start: shift(target.start, edited, delta) });
+    });
+
+    window.addEventListener('beforeunload', e => {
+      if (md !== saved || (current && current.area.value !== current.area.defaultValue)) e.preventDefault();
+    });
+
     load().catch(e => { root.textContent = 'Не удалось загрузить: ' + e.message; });
   };
 
-  window.mdEditor.parts = { split, getCell, setCell, setBlock, splice, toB64, fromB64, save };
+  window.mdEditor.parts = { split, shift, getCell, setCell, setBlock, splice, toB64, fromB64, save };
 })();
