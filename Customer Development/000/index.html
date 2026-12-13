@@ -14,26 +14,15 @@
   th, td { border:1px solid var(--line); padding:6px 12px; vertical-align:top; }
   blockquote { margin:1em 0; padding:0 1em; color:var(--muted); border-left:4px solid var(--line); }
   a { color:var(--accent); }
-  .edit { position:fixed; top:12px; right:12px; padding:6px 14px; border:1px solid var(--line); border-radius:8px; background:var(--bg); text-decoration:none; }
 </style>
 </head>
 <body>
-<a class="edit" href="https://github.com/vadimpianov/sales-agent-project-review/edit/main/Customer%20Development/000.%20%D0%92%D1%8B%D0%B2%D0%BE%D0%B4%D1%8B%20%D0%B8%20%D0%B8%D0%BD%D1%81%D0%B0%D0%B9%D1%82%D1%8B.md" target="_blank" rel="noopener">✏️ Редактировать</a>
 <main id="content">Загрузка…</main>
 <script src="../marked.min.js"></script>
+<script src="../editor.js"></script>
 <script>
-(async function () {
   // источник правды — markdown-файл сводки в родительской папке
-  const FILE = '../' + encodeURIComponent('000. Выводы и инсайты.md');
-  const content = document.getElementById('content');
-  try {
-    const r = await fetch(FILE, { cache: 'no-cache' });
-    if (!r.ok) throw new Error(r.status);
-    content.innerHTML = marked.parse(await r.text(), { gfm: true });
-  } catch (e) {
-    content.textContent = 'Не удалось загрузить сводку: ' + e.message;
-  }
-})();
+  mdEditor({ path: 'Customer Development/000. Выводы и инсайты.md', root: document.getElementById('content') });
 </script>
 </body>
 </html>
